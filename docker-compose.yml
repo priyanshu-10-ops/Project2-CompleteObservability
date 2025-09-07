@@ -1,0 +1,87 @@
+version: '3.9'
+
+services:
+  app:
+    build: ./app
+    container_name: node-app
+    ports:
+      - "3001:3000"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+      - OTEL_SERVICE_NAME=sample-node-app
+    volumes:
+      - ./app/logs:/usr/src/app/logs
+    networks:
+      - observability
+
+  prometheus:
+    image: prom/prometheus
+    container_name: prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    networks:
+      - observability
+
+  grafana:
+    image: grafana/grafana
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+      - loki
+      - jaeger
+    networks:
+      - observability
+
+  loki:
+    image: grafana/loki:2.9.2
+    container_name: loki
+    command:
+      - -config.file=/etc/loki/config.yaml
+    volumes:
+      - ./loki/config.yaml:/etc/loki/config.yaml
+      - ./loki/wal:/wal
+      - ./loki/index:/loki/index
+      - ./loki/chunks:/loki/chunks
+      - ./loki/cache:/loki/cache
+    ports:
+      - "3100:3100"
+    networks:
+      - observability
+
+  promtail:
+    image: grafana/promtail:2.9.2
+    container_name: promtail
+    command:
+      - -config.file=/etc/promtail/promtail.yaml
+    volumes:
+      - ./promtail/promtail.yaml:/etc/promtail/promtail.yaml
+      - ./app/logs:/var/log/app
+    networks:
+      - observability
+    depends_on:
+      - loki
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.52
+    container_name: jaeger
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+    networks:
+      - observability
+
+networks:
+  observability:
+    driver: bridge
